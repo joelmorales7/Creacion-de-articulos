@@ -265,7 +265,7 @@ function mk(p,b,tipo,T,o){
   if(uni&&/^\d+(\.\d+)?$/.test(tl)){const n=parseFloat(tl);tl='H'+n+'|M'+(n+1.5);}
   const ms=parseFloat(p['MSRP']),pr=ms>0?+(ms-0.05).toFixed(2):'';
   // Ancho: sufijo de REFERENCIA PADRE (validado contra ICG); nunca la letra de corrida. Si no hay, D.
-  const w=(ref.match(/-(2A|B|D|2E|4E|E|P|G|I|M|W)$/)||[])[1]||'D';
+  const w=(String(ref).match(KIDS_NB)||[])[1]||(ref.match(/-(2A|B|D|2E|4E|E|P|G|I|M|W)$/)||[])[1]||'D';
   const ms_={};if(dept==null)ms_.Departamento=g0||'(género sin dato)';if(sec==null)ms_.Seccion=String(p['DESCRIPCION']||p['GRUPO']||'');
   if(fam==null)ms_.Familia=famN;if(sub==='')ms_.subfamilia=String(p['GRUPO']||'');if(mc==null)ms_.marca=String(o.marca||p['MARCA']||'');
   if(lin===''&&mc!=null)ms_.linea=modelName(p['MODELO'],o.marca);
@@ -330,6 +330,7 @@ function oofosRef(num,col,max=13){   // 13 = 15 menos el "-M"/"-W"
   return r.slice(0,max);
 }
 // Talla que el proveedor pone como corrida aparte después del ancho (U90603VF-D-13 -> U90603VF-D): en ICG no se crean corridas
+const KIDS_NB=/^[A-Z0-9]+-(M|W|XW|N|2E)-(PS|GS|P|G|I|IN|T)$/i;
 const dropRunSize=e=>String(e).replace(/-(2A|B|D|2E|4E|6E|E)-\d{1,2}(\.5)?$/i,'-$1');
 function refMulti(e,brand){
   e=String(e==null?'':e).trim().replace(/\s+/g,' ');let m;
@@ -338,6 +339,9 @@ function refMulti(e,brand){
   if(brand==='OOFOS'&&(m=e.match(/^(\d{4})\s*([^-]*?)\s*-\s*([MW])[A-Z]?\d?$/i)))return {ref:oofosRef(m[1],m[2]),seg:'',g:m[3].toUpperCase()};
   if(brand==='CIELE')e=e.replace(/^[A-Z]-\d-[A-Z]{2}-/i,'');
   if(brand==='ON'&&(m=e.match(/^([0-9][A-Z]{2}\d{8})-(.+)$/i)))return {ref:m[1],seg:m[2]};   // ON: 3MF10121043-9 / 2UF10050813-M (talla al final)
+  // NB calzado de NIÑOS: la referencia va COMPLETA, con la letra de tamaño después del ancho (PV574EVK-M-PS, GC574EVK-M-G):
+  // PS = pre school, G/GS = grade school, P, I = infant... el 8 de PS no es el 8 de G, así que es otra referencia en ICG (Joel 2026-12-09)
+  if(brand==='NEW BALANCE'&&KIDS_NB.test(dropRunSize(e)))return {ref:dropRunSize(e),seg:''};
   e=dropRunSize(e);
   let ref=e,seg='';const i=e.lastIndexOf('-');
   if(i>0){const s=e.slice(i+1),b=e.slice(0,i);if(SEG.test(s)&&(brand==='HYLO'||/[-.]/.test(b))){ref=b;seg=s;}}
@@ -501,7 +505,7 @@ function mkMulti(p,b,T,x){
   if(!pr2&&uni&&/^\d+(\.\d+)?$/.test(tl)){const n=+tl;tl='H'+num(n)+'|M'+num(n+1.5);}
   const ms=parseFloat(p['MSRP']),pr=ms>0?+(Math.round(ms)-0.05).toFixed(2):'';   // applyPrice() lo cruza luego con la precompra
   return {'CREACION SI/NO':'','Codigo Barras':Number(b),'Referencia':r.ref,'Talla':tl,'COLOR':color(p['COLOR']),'Descripcion':dsc,
-    'Departamento':dept??'','Seccion':sec??'','Familia':fam??'','subfamilia':sub,'linea':lin,'marca':mc??'','pisada':foot?pisada(brand,model0+' '+dsc):'','ancho':foot?'D':'',_miss:ms_,
+    'Departamento':dept??'','Seccion':sec??'','Familia':fam??'','subfamilia':sub,'linea':lin,'marca':mc??'','pisada':foot?pisada(brand,model0+' '+dsc):'','ancho':foot?((brand==='NEW BALANCE'&&(r.ref.match(KIDS_NB)||[])[1])||'D'):'',_miss:ms_,
     'temporada':x.season,'SKU padre':r.ref,'descripcion web':dsc,'precio 1':pr,'precio 2':pr,'precio 3':pr,'precio 4':pr,'precio 5':pr,'precio 7':pr,
     'descuento grupo p ':35,'descripcion adiciona':foot?'ZAPATILLAS':app?'ROPA':'ACCESORIOS','excel':'T','idshopi':1,'GENERO':gd,MARCA_N:brand,_prov:String(p['REFERENCIA']||''),_f:fl,_dsrc:st.src};
 }
@@ -1137,7 +1141,7 @@ function summary(){
 function photoUrl(r){
   const ref=String(r.Referencia||'');
   if(r.MARCA_N==='ASICS'&&r['descripcion adiciona']==='ZAPATILLAS'){const m=ref.match(/^([0-9A-Z]+)\.(\d{3})$/i);if(m)return 'https://images.asics.com/is/image/asics/'+m[1].toUpperCase()+'_'+m[2]+'_SR_RT_GLB?$zoom$';}
-  if(r.MARCA_N==='NEW BALANCE'){const s=ref.replace(/-(2A|B|D|2E|4E|E|P|G|I|M|W)$/i,'').replace(/[^A-Z0-9]/gi,'').toLowerCase();if(s)return 'https://nb.scene7.com/is/image/NB/'+s+'_nb_02_i?$pdpflexf2$&wid=440&hei=440';}
+  if(r.MARCA_N==='NEW BALANCE'){const s=ref.replace(/-(PS|GS|IN|T)$/i,'').replace(/-(2A|B|D|2E|4E|E|P|G|I|M|W)$/i,'').replace(/-(2A|B|D|2E|4E|E|M|W|XW)$/i,'').replace(/[^A-Z0-9]/gi,'').toLowerCase();if(s)return 'https://nb.scene7.com/is/image/NB/'+s+'_nb_02_i?$pdpflexf2$&wid=440&hei=440';}
   return '';
 }
 const searchUrl=r=>'https://www.google.com/search?tbm=isch&q='+encodeURIComponent([r.MARCA_N,r._prov||r.Referencia,(r._pv&&r._pv.name)||'',r.COLOR].filter(Boolean).join(' '));
