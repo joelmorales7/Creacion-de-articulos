@@ -525,6 +525,7 @@ function fromIcg(r,g,T){
   else r._f.COLOR=1;   // ICG no trae color para esa referencia: se deja el del proveedor marcado para revisar
   if(d!=null&&s!=null&&f!=null){set('Departamento',d);set('Seccion',s);set('Familia',f);if(sb!=null)set('subfamilia',sb);if(r._miss)delete r._miss.subfamilia;}
   if(ln!=null)set('linea',ln);
+  set('temporada',String(ic['TEMPORADA']??'').trim());   // talla nueva: la temporada del artículo en ICG (una sola por artículo), no la del pedido
   // Artículos que Joel cambió de línea en ICG después de la última exportación de DATA ICG
   if(LIN_REF[N(g.ref)]!=null){r.linea=LIN_REF[N(g.ref)];delete r._f.linea;if(r._miss)delete r._miss.linea;}
 }
@@ -622,7 +623,7 @@ function icgPriceCheck(rows,P,T){
 // Encabezados de la precompra (cada formato del fabricante los nombra distinto)
 // (ON trae el código en NOMBRE_MODELO y el nombre en CODIGO MODELO: se decide por el contenido, ver preventaIndex)
 const PVCOLS={style:/^(STYLE([- ]?(NUMBER|COLOR|COLOUR|CODE))?|SKU|REFERENCIA|NOMBRE[_ ]MODELO|CODIGO[_ ]MODELO)$/,ref:/^REFERENCE$/,rtw:/^REF RTW$/,
-  upc:/^(UPC|EAN|CODIGO( DE)? BARRAS|COD\.? BARRAS)$/,gender:/^(GENDER|GENERO)$/,season:/^TEMPORADA$/,
+  upc:/^(UPC|EAN|CODIGO( DE)? BARRAS|COD\.? BARRAS)$/,gender:/^(GENDER|GENERO)$/,season:/^(TEMPORADA|ANO)$/,avail:/^FECHA (DE )?DISPONIBLE$/,
   color:/^(COLOR( NAME)?|COLOUR( NAME)?|PRIMARY COLOR)$/,cat:/^(CATEGORY|CATEGORIA|PLANNING CATEGORY)$/,sub:/^(SUB[- ]?CATEGORY|SUBCATEGORIA|PLANNING SUB CATEGORY|LINE PLAN|LINEA)$/,type:/^TYPE$/,
   price:/^(RETAIL( USD)?|PDV( USD)?|(EU |US |USA )?MSRP|PVP|SRP|RRP|GLOBAL RETAIL PRICE.*)$/,intro:/^INTRO( DATE)?$|FECHA INTRO/,collection:/^COLLECTION$/,story:/^COLOR STORY$/,
   campaign:/^(CAMPAIGN|CONCEPT)$/,marketing:/^MARKETING$/,project:/^(PROJECT TYPE|SKU CARRY OVER.*)$/,pillar:/^PILLAR$/};
@@ -671,11 +672,16 @@ function preventaIndex(wb,file,brand,PV,photos){
     // Nombre: la primera columna por preferencia que no sea la del código y que tenga texto
     delete col.name;for(const re of PVNAME){const i=H.findIndex((x,j)=>j!==col.style&&re.test(x)&&sample.some(r=>String(r[j]??'').trim()&&!codeLike(r[j])));if(i>=0){col.name=i;break;}}
     const season=seasonOf(file.split('/').pop())||seasonOf(sn)||seasonOf(A.slice(0,h).flat().join(' '));
+    // Pedidos multimarca (carpeta PEDIDOS, sin marca): la marca sale de la fila. Entre las columnas MARCA, la que trae una marca del árbol
+    // (la otra trae la colección "OOFOS SS 2026"); si no, la del Cliente ("BK Enterprise - Sports Factory / New Balance")
+    const mcols=H.map((x,i)=>i).filter(i=>H[i]==='MARCA'),ccol=H.indexOf('CLIENTE');
+    const rowBrand=r=>{for(const i of mcols){const b=N(r[i]);if(b&&T.marca[b]!=null)return b;}
+      const c=ccol>=0?String(r[ccol]||''):'';if(c.includes('/')){const b=N(c.split('/').pop());if(T.marca[b]!=null)return b;}return '';};
     data.forEach((r,di)=>{const st=String(r[col.style]??'').trim();if(!st||!/\d/.test(st))return;
-      const v={file:file.split('/').pop(),sheet:sn,brand,season};for(const k in col)if(k!=='style')v[k]=r[col[k]];v.style=st;
+      const v={file:file.split('/').pop(),sheet:sn,brand:brand||rowBrand(r),season};for(const k in col)if(k!=='style')v[k]=r[col[k]];v.style=st;
       const im=ph[r0+h+1+di];if(im){v.img=im;v.imgFile=v.file;}                      // foto incrustada en esa fila
       if(col.season!=null&&seasonOf(r[col.season]))v.season=seasonOf(r[col.season]);    // temporada por fila (ON: FW26)
-      if(typeof v.intro==='number'&&v.intro>30000)v.intro=new Date(Math.round((v.intro-25569)*864e5)).toISOString().slice(0,10);
+      for(const k of ['intro','avail'])if(typeof v[k]==='number'&&v[k]>30000)v[k]=new Date(Math.round((v[k]-25569)*864e5)).toISOString().slice(0,10);
       if(/CARRY\s*-?\s*OVER/i.test(v.intro||''))v.season='CARRYOVER';   // NB: Intro = CarryOver -> producto sin temporada
       if(!(parseFloat(v.price)>0))v.price='';                            // precio 0 = sin precio
       else v.priceFile=v.file+(wb.SheetNames.length>1?' ['+sn+']':'');   // de dónde salió el precio
@@ -683,6 +689,7 @@ function preventaIndex(wb,file,brand,PV,photos){
       for(const k of keys){const o=PV[k];
         if(!o)PV[k]=v;
         else{for(const f in v)if((o[f]===''||o[f]==null)&&v[f]!==''&&v[f]!=null)o[f]=v[f];
+          if(v.season==='CARRYOVER')o.season='CARRYOVER';   // NB Intro = CarryOver manda sobre la TEMPORADA de otro pedido
           if(v.brand&&v.brand!==o.brand)o._multi=1;}}   // el mismo código está en carpetas de dos marcas (ej. PRECIOS RETAIL RTW-BMC): no sirve para saber la marca   // otra hoja/archivo del mismo estilo completa lo que falte (ej. hoja PVP)
       n++;});
   }
@@ -1019,7 +1026,8 @@ async function fileBuf(name){
     const el=folderSlot('s_pre','Data de precompra (carpeta PRECOMPRA)','Se toma sola de las subcarpetas por marca. Para agregar una marca o colección, pon sus archivos en PRECOMPRA\\MARCA y recarga la página.'),st=el.querySelector('.st');
     st.textContent='Leyendo '+pl.length+' archivo(s) de precompra…';
     const PV={},mk=new Set(),errs=[];let n=0;
-    for(const f of pl){try{const buf=await fileBuf(f.name),wb=XLSX.read(buf,{type:"array"});const k=preventaIndex(wb,f.name,N(f.brand),PV,preventaPhotos(buf,wb.SheetNames));n+=k;if(k)mk.add(N(f.brand));else errs.push(f.name);}catch(e){errs.push(f.name);}}
+    for(const f of pl){try{const buf=await fileBuf(f.name),wb=XLSX.read(buf,{type:"array"});const fb=/^PEDIDOS?$/.test(N(f.brand))?'':N(f.brand);   // carpeta PEDIDOS (pedidos de tiendas al wholesale, todas las marcas): la marca va por fila
+      const k=preventaIndex(wb,f.name,fb,PV,preventaPhotos(buf,wb.SheetNames));n+=k;if(k)mk.add(fb||'PEDIDOS (multimarca)');else errs.push(f.name);}catch(e){errs.push(f.name);}}
     S.pv=PV;if(n)el.classList.add('ok');
     st.innerHTML=(n?'✓ ':'')+pl.length+' archivo(s), '+n.toLocaleString('es')+' estilos · '+esc([...mk].sort().join(', '))+fileList(pl)+(errs.length?'<br><span class="err">No se pudo leer: '+esc(errs.join(', '))+'</span>':'');
   }
@@ -1170,7 +1178,7 @@ function priceCell(r,i){
 }
 // Origen del precio en corto, visible debajo del precio (el detalle está al pasar el mouse)
 const PSHORT=s=>/^ICG/.test(s)?'precio ICG familia':/igual que ICG/.test(s)?'= ICG familia':/^Elegido por ti: ICG/.test(s)?'ICG (elegido)':/^Precompra/.test(s)?'precompra':/^Sugerido/.test(s)?'sugerido (parecidos)':/^Tomado de otra fila/.test(s)?'otra talla misma ref.':/^Elegido/.test(s)?'elegido por ti':/^Cargado/.test(s)?'plantilla trabajada':'MSRP lista';
-const PVLAB={season:'Temporada',ref:'Referencia',name:'Modelo',gender:'Género',color:'Color',cat:'Categoría',sub:'Subcategoría',type:'Tipo',price:'Precio retail',intro:'Lanzamiento',collection:'Colección',story:'Color story',campaign:'Campaña',marketing:'Marketing',project:'Tipo (CO/CU/New)',pillar:'Pilar',file:'Archivo',sheet:'Hoja'};
+const PVLAB={season:'Temporada',ref:'Referencia',name:'Modelo',gender:'Género',color:'Color',cat:'Categoría',sub:'Subcategoría',type:'Tipo',price:'Precio retail',intro:'Lanzamiento',avail:'Llega al mercado',collection:'Colección',story:'Color story',campaign:'Campaña',marketing:'Marketing',project:'Tipo (CO/CU/New)',pillar:'Pilar',file:'Archivo',sheet:'Hoja'};
 function pvCell(r){
   const v=r._pv;if(!v)return '<td></td>';
   const t=Object.keys(PVLAB).filter(k=>v[k]!==''&&v[k]!=null).map(k=>PVLAB[k]+': '+v[k]).join('\n');
