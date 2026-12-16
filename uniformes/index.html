@@ -187,9 +187,46 @@ async function aplicarPromos(){
 // La data se carga sola y en silencio; solo se avisa si falta algo (para que avisen a Compras)
 let LISTO=false;const PEND=[];
 function aviso(t){const el=$('aviso');el.innerHTML=t?esc(t)+' Avisa a Compras.':'';}
+// En GitHub la data va cifrada (uniformes/datos.enc): se abre con la clave de las tiendas, que este navegador recuerda.
+// Formato: "UNI1" + sal(16) + iv(12) + AES-256-GCM(PBKDF2-SHA256(clave, sal, 200000), gzip(datos.json)). Lo arma la Action.
+const CLAVE_LS='uniformes-clave';
+async function abrirEnc(buf,clave){
+  const b=new Uint8Array(buf);if(String.fromCharCode(...b.slice(0,4))!=='UNI1')throw new Error('formato');
+  const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(clave),'PBKDF2',false,['deriveKey']);
+  const k=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b.slice(4,20),iterations:200000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['decrypt']);
+  const gz=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(20,32)},k,b.slice(32));
+  return JSON.parse(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+}
+function pedirClave(msg){
+  return new Promise(ok=>{
+    const d=document.createElement('div');
+    d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px';
+    d.innerHTML='<form style="background:#fff;border-radius:12px;padding:20px;max-width:340px;width:100%;font-family:inherit;box-shadow:0 10px 30px rgba(0,0,0,.3)">'+
+      '<h2 style="margin:0 0 6px;font-size:18px">Clave de la APP</h2><p style="margin:0 0 12px;font-size:14px;color:#444">'+esc(msg)+'</p>'+
+      '<input type="password" autocomplete="current-password" required style="width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:1px solid #bbb;border-radius:8px">'+
+      '<button style="margin-top:12px;width:100%;padding:10px;font-size:16px;border:0;border-radius:8px;background:#0e6e8c;color:#fff">Entrar</button></form>';
+    document.body.appendChild(d);const f=d.querySelector('form'),i=d.querySelector('input');setTimeout(()=>i.focus(),50);
+    f.onsubmit=e=>{e.preventDefault();const v=i.value.trim();if(!v)return;d.remove();ok(v);};
+  });
+}
+async function cargarCifrado(){
+  let r;try{r=await fetch('datos.enc',{cache:'no-cache'});}catch(e){return false;}
+  if(!r.ok)return false;
+  const buf=await r.arrayBuffer();
+  if(!window.crypto||!crypto.subtle||!window.DecompressionStream){aviso('Este navegador no puede abrir la data. Usa Chrome o Edge actualizados.');return true;}
+  let clave=null;try{clave=localStorage.getItem(CLAVE_LS);}catch(e){}
+  let msg='Escribe la clave que te dio Compras. Se pide una sola vez en este equipo.';
+  for(;;){
+    if(!clave)clave=await pedirClave(msg);
+    try{const J=await abrirEnc(buf,clave);try{localStorage.setItem(CLAVE_LS,clave);}catch(e){}
+      cargarCompacto(J);await aplicarPromos();listo([]);return true;}
+    catch(e){try{localStorage.removeItem(CLAVE_LS);}catch(x){}clave=null;msg='La clave no es correcta. Vuelve a intentarlo o pídela a Compras.';}
+  }
+}
 async function loadFolder(){
   const fallas=[];
   if(!/^https?:$/.test(location.protocol)){aviso('Abre la app desde el link o con el lanzador.');return;}
+  if(await cargarCifrado())return;   // link de GitHub: datos.enc con la clave de las tiendas
   await getList('icg-files');
   if(PUB){try{const r=await fetch('datos.json',{cache:'no-cache'});if(r.ok){const J=await r.json();if(J.firma===firmaDe(PUB.lists)){cargarCompacto(J);await aplicarPromos();return listo([]);}}}catch(e){}}
   const list=await getList('icg-files');
