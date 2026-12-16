@@ -1080,17 +1080,22 @@ function faltantes(){
     h+='<h3 style="margin-top:14px">Precios de venta faltantes: '+det.length+' referencias ('+det.reduce((a,d)=>a+d.rs.length,0)+' códigos)</h3>'+
       '<p class="note">El precio sugerido sale de los artículos más parecidos de la misma marca en la lista de empaque que sí traen MSRP: mismo estilo en otro color (alta), mismo modelo (alta), mismo costo (media) o modelo parecido (baja). "Por margen" es solo referencia: costo × margen típico de la marca. Precio = MSRP redondeado − 0.05, como el resto.</p>'+
       (alta.length?'<p><button type="button" id="usealta">Usar las '+alta.length+' sugerencias de confianza alta</button></p>':'')+
-      '<table class="brands" style="max-width:none"><thead><tr><th>Marca</th><th>Referencia</th><th>Descripción</th><th class="r">Tallas</th><th class="r">Costo</th><th class="r">Precio sugerido</th><th>Confianza</th><th>Basado en</th><th class="r">Por margen</th><th></th></tr></thead><tbody>'+
+      '<table class="brands" style="max-width:none"><thead><tr><th>Marca</th><th>Referencia</th><th>Descripción</th><th class="r">Tallas</th><th class="r">Costo</th><th class="r">Precio sugerido</th><th>Confianza</th><th>Basado en</th><th class="r">Por margen</th><th></th><th>Precio a mano</th></tr></thead><tbody>'+
       det.map(d=>{const s=d.sg;return '<tr><td>'+esc(d.r.MARCA_N||'')+'</td><td class="code">'+esc(d.ref)+'</td><td>'+esc(d.r.Descripcion)+'</td><td class="r">'+d.rs.length+'</td><td class="r">'+(d.r._cost?money(d.r._cost):'<span class="note">sin costo</span>')+'</td>'+
         '<td class="r"><b>'+money(s.price)+'</b>'+(s.alt&&s.alt.length?'<br><span class="note">otros: '+s.alt.map(v=>money(Math.round(v)-0.05)).join(', ')+'</span>':'')+'</td><td>'+esc(s.conf||'—')+'</td>'+
         '<td class="note">'+esc(s.why)+(s.ej.length?': '+s.ej.map(c=>esc(c.ref)+' '+esc(c.model||c.desc)+' (costo '+money(c.cost)+', MSRP '+money(c.msrp)+')').join('; '):'')+'</td>'+
         '<td class="r note">'+(s.est?money(s.est-0.05):'—')+'</td>'+
-        '<td>'+(s.price!==''?'<button type="button" class="usep" data-ref="'+esc(d.ref)+'" data-p="'+s.price+'">Usar '+money(s.price)+'</button>':'')+'</td></tr>';}).join('')+'</tbody></table>';
+        '<td>'+(s.price!==''?'<button type="button" class="usep" data-ref="'+esc(d.ref)+'" data-p="'+s.price+'">Usar '+money(s.price)+'</button>':'')+'</td>'+
+        '<td><input class="n manp" data-ref="'+esc(d.ref)+'" placeholder="ej. 89.95" title="Escribe el precio y presiona Enter: se aplica a todas las tallas de la referencia"></td></tr>';}).join('')+'</tbody></table>';
   }
   $('faltan').innerHTML=h;
 }
 // "Usar": pone el precio sugerido en todas las tallas de la referencia (queda como cambio de Joel, guardado)
 function usePrice(ref,v){for(const r of S.rows)if(r.Referencia===ref&&r['precio 1']===''&&!r._prices){applyEdit(r,'PRICESEL',v);edLog(r,'PRICESEL',v);r._psrc='Sugerido por artículos parecidos';}}
+$('faltan').addEventListener('change',e=>{
+  const el=e.target.closest('input.manp');if(!el)return;const v=manPrice(el.value);if(v==null||v===''){el.classList.add('bad');return;}
+  const r=S.rows.find(x=>x.Referencia===el.dataset.ref&&x['precio 1']==='');if(!r)return;applyEdit(r,'PRICEMAN',v);edLog(r,'PRICEMAN',v);summary();render();
+});
 $('faltan').addEventListener('click',e=>{
   const b=e.target.closest('button.usep');if(b){usePrice(b.dataset.ref,Number(b.dataset.p));summary();render();return;}
   if(e.target.id==='usealta'){for(const d of faltaInfo().det)if(d.sg.price!==''&&d.sg.conf==='alta')usePrice(d.ref,d.sg.price);summary();render();}
@@ -1170,14 +1175,17 @@ function colorCell(r,i){
 // Precio: si la lista y la precompra no coinciden, Joel elige cuál usar
 function priceCell(r,i){
   if(r._prices)return '<td'+(r['precio 1']===''?' class="bad"':'')+' title="'+esc('Hay precios distintos: elige uno (se aplica a todas las tallas de la referencia).'+(r._icgp?'\nEn ICG ya existe: '+r._icgp+'. Para no tener la misma familia con precios distintos, usa el de ICG o cambia también los colores anteriores en ICG.':''))+'"><select data-i="'+i+'" data-k="PRICESEL"><option value="">— elegir precio —</option>'+
-    r._prices.map(([v,s],j)=>'<option value="'+j+'"'+(v===r['precio 1']?' selected':'')+'>'+esc(v+' · '+s)+'</option>').join('')+'</select></td>';
+    r._prices.map(([v,s],j)=>'<option value="'+j+'"'+(v===r['precio 1']?' selected':'')+'>'+esc(v+' · '+s)+'</option>').join('')+'</select><br>'+manInp(i,'')+'</td>';
   const p=r['precio 1'],src=r._psrc||'';
-  const tip=p===''?'Falta el precio de venta: no viene MSRP en la lista de empaque ni precio en la precompra. Qué hacer: en "Informe de datos faltantes" (sección 2) hay un precio sugerido con el botón Usar, o agrega el formato de precompra de la marca en DATA PRECOMPRA.'
+  const tip=p===''?'Falta el precio de venta: no viene MSRP en la lista de empaque ni precio en la precompra. Escríbelo aquí, o en "Informe de datos faltantes" (sección 2) usa el sugerido o escribe otro.'
     :'Precio de venta tomado de: '+(src||'lista de empaque (MSRP)')+'. Se redondea el MSRP y se resta 0.05.';
-  return '<td'+(isBad(r,'precio 1')?' class="bad"':'')+' title="'+esc(tip)+'">'+esc(p)+(p!==''?'<br><span class="note" style="font-size:11px">'+esc(PSHORT(src))+'</span>':'<br><span class="note" style="font-size:11px">sin precio</span>')+'</td>';
+  return '<td'+(isBad(r,'precio 1')?' class="bad"':'')+' title="'+esc(tip+'\nPuedes escribir otro precio a mano.')+'">'+manInp(i,p)+(p!==''?'<br><span class="note" style="font-size:11px">'+esc(PSHORT(src))+'</span>':'<br><span class="note" style="font-size:11px">sin precio</span>')+'</td>';
 }
+// Precio escrito a mano: acepta 129.95, 129,95 o $129.95; vacío = quitar el precio. null = no es un número
+const manPrice=t=>{t=String(t??'').replace(/[$\s]/g,'').replace(',','.');if(t==='')return '';const n=Number(t);return isFinite(n)&&n>0?+n.toFixed(2):null;};
+const manInp=(i,v)=>'<input class="n" data-i="'+i+'" data-k="PRICEMAN" value="'+esc(v)+'" placeholder="precio" title="Escribe el precio a mano (se aplica a todas las tallas de la referencia)">';
 // Origen del precio en corto, visible debajo del precio (el detalle está al pasar el mouse)
-const PSHORT=s=>/^ICG/.test(s)?'precio ICG familia':/igual que ICG/.test(s)?'= ICG familia':/^Elegido por ti: ICG/.test(s)?'ICG (elegido)':/^Precompra/.test(s)?'precompra':/^Sugerido/.test(s)?'sugerido (parecidos)':/^Tomado de otra fila/.test(s)?'otra talla misma ref.':/^Elegido/.test(s)?'elegido por ti':/^Cargado/.test(s)?'plantilla trabajada':'MSRP lista';
+const PSHORT=s=>/^Manual/.test(s)?'manual':/^ICG/.test(s)?'precio ICG familia':/igual que ICG/.test(s)?'= ICG familia':/^Elegido por ti: ICG/.test(s)?'ICG (elegido)':/^Precompra/.test(s)?'precompra':/^Sugerido/.test(s)?'sugerido (parecidos)':/^Tomado de otra fila/.test(s)?'otra talla misma ref.':/^Elegido/.test(s)?'elegido por ti':/^Cargado/.test(s)?'plantilla trabajada':'MSRP lista';
 const PVLAB={season:'Temporada',ref:'Referencia',name:'Modelo',gender:'Género',color:'Color',cat:'Categoría',sub:'Subcategoría',type:'Tipo',price:'Precio retail',intro:'Lanzamiento',avail:'Llega al mercado',collection:'Colección',story:'Color story',campaign:'Campaña',marketing:'Marketing',project:'Tipo (CO/CU/New)',pillar:'Pilar',file:'Archivo',sheet:'Hoja'};
 function pvCell(r){
   const v=r._pv;if(!v)return '<td></td>';
@@ -1228,6 +1236,9 @@ function applyEdit(r,k,v){
     // el precio elegido vale para todas las tallas de la referencia que tienen la misma duda
     for(const x of S.rows)if(x===r||(o&&x.Referencia===r.Referencia&&x['CREACION SI/NO']===r['CREACION SI/NO']&&x._prices&&x._prices.some(y=>y[0]===v))){setPrice(x,v);x._psrc=src;}
     return;}
+  // Precio escrito a mano (tabla o cuadro de precios faltantes): vale para todas las tallas de la referencia y manda sobre lo propuesto
+  if(k==='PRICEMAN'){for(const x of S.rows)if(x===r||(x.Referencia===r.Referencia&&x['CREACION SI/NO']===r['CREACION SI/NO'])){setPrice(x,v);delete x._prices;x._psrc=v===''?'':'Manual (escrito por ti)';if(x._f)delete x._f['precio 1'];}
+    return;}
   if(k==='COLORSEL'){r.COLOR=v;if(r.COLOR!=='')delete r._f.COLOR;else r._f.COLOR=1;return;}
   if(k==='MARCA_N'){v=N(v);r.MARCA_N=v;r.marca=T.marca[v]??'';delete r._f.marca;if(r._miss&&r.marca!=='')delete r._miss.marca;}
   else{r[k]=v;if(r._f)delete r._f[k];if(r._miss&&v!==''&&v!==0)delete r._miss[k];}
@@ -1253,6 +1264,7 @@ $('tb').onchange=e=>{
   const el=e.target,r=S.rows[el.dataset.i],k=el.dataset.k;if(!r||!k)return;
   let v=el.value;if(['Departamento','Seccion','Familia','subfamilia','linea'].includes(k))v=v===''?'':Number(v);
   if(k==='PRICESEL')v=v===''?'':r._prices[+v][0];
+  if(k==='PRICEMAN'){v=manPrice(v);if(v==null){el.classList.add('bad');return;}}
   if(k==='COLORSEL')v=v===''?'':r._colors[+v][0];
   applyEdit(r,k,v);edLog(r,k,v);summary();render();
 };
